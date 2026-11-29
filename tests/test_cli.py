@@ -1,0 +1,60 @@
+import unittest
+from unittest.mock import patch
+
+from jobfinder.cli import Listing, _matches_location, main, search_jobs
+
+
+class LocationMatchingTests(unittest.TestCase):
+    def test_city_matching_is_case_insensitive(self):
+        self.assertTrue(_matches_location("New York, NY", "new york", ""))
+
+    def test_state_is_required_when_given(self):
+        self.assertTrue(_matches_location("Austin, TX", "Austin", "TX"))
+        self.assertFalse(_matches_location("Austin", "Austin", "TX"))
+        self.assertFalse(_matches_location("Austin, CA", "Austin", "TX"))
+        self.assertFalse(_matches_location("Austin", "Austin", "IN"))
+
+    def test_city_must_match_as_a_phrase(self):
+        self.assertFalse(_matches_location("York, PA", "New York", ""))
+
+
+class SearchTests(unittest.TestCase):
+    @patch("jobfinder.cli.fetch_page")
+    def test_filters_title_and_location_and_stops_at_limit(self, fetch_page):
+        fetch_page.return_value = {
+            "data": [
+                {
+                    "title": "Senior Python Developer",
+                    "company_name": "Example Co",
+                    "location": "Austin, TX",
+                    "url": "https://example.com/1",
+                    "created_at": "2026-01-01",
+                    "remote": False,
+                },
+                {
+                    "title": "Python Developer",
+                    "company_name": "Other City Co",
+                    "location": "Dallas, TX",
+                    "url": "https://example.com/2",
+                },
+            ],
+            "links": {"next": "next-page"},
+        }
+
+        results = search_jobs("Austin", "TX", "python developer", 1, 5)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].company, "Example Co")
+        fetch_page.assert_called_once_with(1)
+
+    @patch("jobfinder.cli.search_jobs")
+    def test_cli_reports_no_results(self, search_jobs_mock):
+        search_jobs_mock.return_value = []
+        with patch("builtins.print") as print_mock:
+            result = main(["--city", "Austin", "--state", "TX", "--title", "Engineer"])
+        self.assertEqual(result, 0)
+        print_mock.assert_called_once_with("No matching jobs found.")
+
+
+if __name__ == "__main__":
+    unittest.main()
